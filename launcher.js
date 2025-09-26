@@ -10,7 +10,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 
 // ===== 환경변수 =====
-const GAME_PATH = process.env.GAME_PATH; // 예: C:\Kiosk\Game\Game.exe
+const GAME_PATH = process.env.GAME_PATH; // 예: C:\Meta\Game\Game.exe
 const PORT = Number(process.env.PORT || 7777);
 const BIND_ADDR = process.env.BIND_ADDR || '127.0.0.1';
 const SHARED_SECRET = process.env.SHARED_SECRET || '';      // HMAC 서명(비우면 비활성)
@@ -103,60 +103,42 @@ app.post('/kill', (req, res) => {
     res.json({ ok, message: ok ? 'Terminated' : 'No running game' });
 });
 
+const fs = require('fs');
+
+const CONFIG_DIR = 'C:\\Meta\\config';
+//if (!fs.existsSync(CONFIG_DIR)) fs.mkdirSync(CONFIG_DIR, { recursive: true });
+
 app.post('/start', (req, res) => {
-    if (!ipAllowed(req)) return res.status(403).json({ error: 'IP not allowed' });
-    if (!verifySignature(req)) return res.status(401).json({ error: 'Bad signature' });
+  try {
+    // 1) 요청 바디에서 파라미터 추출
+    const { userName: _u, userId: _id, mode: _m, options: _o } = req.body || {};
+    const userName = _u ?? 'Guest';
+    const userId   = _id ?? '';
+    const mode     = _m ?? 'tour';
+    const options  = _o ?? {};
 
-    const force = String(req.query.force || '').toLowerCase() === 'true';
+    // 2) 세션 파일 경로 보장
+    const CONFIG_DIR = 'C:\\Meta\\config';
+    if (!fs.existsSync(CONFIG_DIR)) fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    const sessPath = path.join(CONFIG_DIR, 'session.json');
 
-    // 현재 실행 중이면 강제 재시작 옵션 적용
-    if (isPidAlive(currentPid)) {
-        if (!force) return res.status(409).json({ error: 'Game already running' });
-        try { process.kill(currentPid); } catch { /* 무시 */ }
-        currentPid = null;
-        currentProc = null;
-    }
+    // 3) UTF-8로 저장
+    const session = { userName, userId, mode, options };
+    fs.writeFileSync(sessPath, JSON.stringify(session, null, 2), 'utf8');
 
-    const { userName, userId, mode, options } = req.body || {};
-    if (!userName || !mode) return res.status(400).json({ error: 'Missing fields: userName/mode' });
-
-    // 긴 옵션은 Base64로 인자 전달(필요 시 JSON 파일 방식으로 전환 가능)
-    const optsB64 = Buffer.from(JSON.stringify(options || {}), 'utf8').toString('base64');
-
-    // /start 내부 args를 일단 이렇게(파라미터 최소화)
-    const args = [
-        '-logFile', 'C:\\Kiosk\\logs\\unity-debug.log', // 로그 강제
-        '--userName=' + userName,                       // 있어도 무시됨
-        '--mode=' + mode
-        // '--userId=' + (userId || ''), // 일단 보류해도 됨
-        // '--options=' + optsB64,       // 인자 파싱 전이므로 잠깐 생략 가능
-    ];
-
-    // launcher.js 의 /start 내부 try 블록을 아래처럼 바꿔서 테스트
-
-    const child = spawn(GAME_PATH, [
-        // spawn-test와 같게: 일단 최소 인자만 (아니면 아예 인자 0개)
-        '--userName=테스트',
-        '--mode=tour',
-    ], {
-        cwd: GAME_CWD,       // ★ spawn-test와 동일 CWD
-        detached: false,     // ★ 분리하지 않음
-        stdio: 'inherit',    // ★ 콘솔 출력 그대로 보기
-        windowsHide: false,  // ★ 창 숨기지 않음
-        shell: false,        // ★ 먼저 false로; 필요시 true로도 테스트
+    // 4) 작업 스케줄러 실행 (MetaGameStart가 start-game.ps1을 실행)
+    const sch = spawn('schtasks.exe', ['/run', '/tn', 'MetaGameStart'], {
+      windowsHide: true,
+      stdio: 'ignore',
     });
-
-    currentProc = child;
-    currentPid = child.pid;
-
-    child.on('exit', (code, signal) => {
-        console.log('game exit', { code, signal });
-        currentProc = null;
-        currentPid = null;
+    sch.on('exit', (code) => {
+      if (code === 0) return res.json({ ok: true, via: 'TaskScheduler', session: sessPath });
+      return res.status(500).json({ error: 'Failed to run scheduled task', code });
     });
-
-    return res.json({ ok: true, pid: currentPid });
-
+  } catch (e) {
+    console.error('start error:', e);
+    return res.status(500).json({ error: String(e) });
+  }
 });
 
 // 간단 헬스체크(로드 확인용)

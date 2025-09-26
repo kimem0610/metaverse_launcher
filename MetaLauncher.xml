@@ -1,0 +1,14 @@
+<service>
+  <id>MetaLauncher</id>
+  <name>MetaLauncher</name>
+  <description>Node.js launcher for Meta_SIM Unity</description>
+  <executable>C:\Program Files\nodejs\node.exe</executable>
+  <arguments>"C:\Users\user\Desktop\metaverse\metaverse_launcher\launcher.js"</arguments>
+  <workingdirectory>C:\Users\user\Desktop\metaverse\metaverse_launcher</workingdirectory>
+  <logpath>C:\Meta\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <onfailure action="restart" delay="5 sec"/>
+</service>
