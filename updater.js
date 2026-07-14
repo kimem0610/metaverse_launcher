@@ -22,6 +22,8 @@ const GAME_DIR   = path.resolve(__dirname, process.env.FOLDER_DIR);
 const GAME_EXE   = path.basename(process.env.GAME_PATH || "Arcade_SIM.exe");
 const VER_FILE   = path.join(GAME_DIR, "version.txt");
 const GITHUB_URL = process.env.GITHUB_VERSION_URL;
+// 업데이트 상태 팝업 창 자동 표시 여부 — 기본 false (.env 에서 SHOW_UPDATE_POPUP=true 로 활성화)
+const SHOW_UPDATE_POPUP = /^(true|1|yes)$/i.test(process.env.SHOW_UPDATE_POPUP || "");
 
 // ── 상태 ──────────────────────────────────────
 let updating = false;
@@ -55,10 +57,16 @@ function setState(patch) {
 // 서비스 프로세스에서는 UI 창을 직접 띄울 수 없으므로
 // Task Scheduler의 MetaUpdaterMonitor 작업을 트리거해서
 // 로그인된 사용자 세션에서 창을 띄움
+// SHOW_UPDATE_POPUP=true 일 때만 자동 표시 (기본: 표시 안 함)
+// 수동 확인: schtasks /Run /TN MetaUpdaterMonitor
 let windowOpened = false;
 function openStatusWindow() {
   if (windowOpened) return;
   windowOpened = true;
+  if (!SHOW_UPDATE_POPUP) {
+    console.log("[UPDATER] 상태 창 표시 건너뜀 (SHOW_UPDATE_POPUP=false)");
+    return;
+  }
   const child = spawn("schtasks.exe",
     ["/Run", "/TN", "MetaUpdaterMonitor"],
     { windowsHide: true, stdio: "ignore", shell: false });
